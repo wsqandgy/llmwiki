@@ -388,6 +388,8 @@ npx llmwiki-server init --data ./data && npx llmwiki-server start --data ./data
 
 源码是 Node 可以直接运行的 TypeScript，开发时不需要构建。目录结构、约定和评测集的用法见 [CONTRIBUTING.md](CONTRIBUTING.md)，评测语料与评分规则见 [eval/README.md](eval/README.md)。
 
+为什么这样设计（数据怎样保持一致、检索怎样做、每个主要决定的反对意见和已知不足）见[设计说明](docs/design.md)。
+
 ## 许可
 
 许可证尚未确定，在首次公开发布前补上。在那之前，本仓库不授予使用、复制或分发的许可。

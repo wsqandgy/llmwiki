@@ -389,6 +389,8 @@ npx llmwiki-server init --data ./data && npx llmwiki-server start --data ./data
 
 The sources are TypeScript that Node runs as it is; development needs no build. See [CONTRIBUTING.md](CONTRIBUTING.md) for layout and conventions, and [eval/README.md](eval/README.md) for the evaluation corpus and scoring.
 
+Why it is built this way (how the data stays consistent, how retrieval works, the strongest objection to each main decision, and what is known to fall short) is in the [design notes](docs/design.md), which are in Chinese.
+
 ## License
 
 No license has been chosen yet; one will be added before the first public release. Until then this repository grants no permission to use, copy or distribute it.

@@ -27,6 +27,7 @@ packages/server      llmwiki-server: HTTP API, admin socket, storage, retrieval
 packages/cli         llmwiki: what an agent runs
 skills/              the skill that tells an agent how to use the CLI
 eval/                public evaluation corpus, questions and scorers
+docs/                design notes: why it is built this way (in Chinese)
 test/e2e/            the whole path with the real server and the real CLI
 scripts/             package build, install smoke test, release check, server and agent setup
 ```
