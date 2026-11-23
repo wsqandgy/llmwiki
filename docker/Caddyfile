@@ -1,0 +1,7 @@
+# HTTPS in front of the LLMWiki server, for agents on other machines.
+# Caddy obtains and renews the certificate for LLMWIKI_DOMAIN by itself; the name must
+# resolve to this host, and ports 80 and 443 must be reachable from the internet.
+{$LLMWIKI_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy llmwiki:8787
+}

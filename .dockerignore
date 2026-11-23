@@ -1,0 +1,12 @@
+# Nothing enters the build context unless it is named below.
+*
+!package.json
+!package-lock.json
+!tsconfig.json
+!packages
+!scripts
+!skills
+!docker
+packages/*/test
+packages/*/bench
+**/node_modules

@@ -1,0 +1,11 @@
+{
+  "name": "@llmwiki/contracts",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Request, response and error shapes shared by the LLMWiki server and CLI.",
+  "type": "module",
+  "license": "UNLICENSED",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

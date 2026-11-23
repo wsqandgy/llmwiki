@@ -1,0 +1,3 @@
+Gift wrapping is offered at the service desk of Grade A and Grade B stores only. It is free when a single receipt totals CNY 150 or more; below that the charge is CNY 8 per item. We wrap in kraft paper with the brook pattern, and ribbon comes in navy or rust only. Do not wrap magazines, opened audio products, or anything larger than 40 × 30 × 10 cm; offer a paper gift bag for CNY 3 instead. In the last two weeks of December each store adds one temporary wrapping station, open from 10:00 to 20:00. If a customer asks for something not covered here, ask the duty supervisor.
+
+Customer Service Team, 3 November 2025

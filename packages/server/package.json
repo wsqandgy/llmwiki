@@ -1,0 +1,14 @@
+{
+  "name": "@llmwiki/server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "LLMWiki server: HTTP API, admin socket, SQLite storage and retrieval.",
+  "type": "module",
+  "license": "UNLICENSED",
+  "bin": {
+    "llmwiki-server": "./src/bin.ts"
+  },
+  "dependencies": {
+    "@llmwiki/contracts": "*"
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "name": "llmwiki",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Self-hosted LLM wiki: agents import Markdown, compile it into sourced wiki entries, and query it.",
+  "type": "module",
+  "license": "UNLICENSED",
+  "workspaces": [
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "test": "node --disable-warning=ExperimentalWarning --test \"packages/*/test/**/*.test.ts\" \"test/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json",
+    "build": "node scripts/build-packages.mjs",
+    "test:package": "node scripts/build-packages.mjs && node scripts/package-smoke.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.18.0",
+    "typescript": "^5.9.2"
+  }
+}

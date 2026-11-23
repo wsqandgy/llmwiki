@@ -1,0 +1,25 @@
+{
+  "note": "The twenty holdout questions an agent answers end to end, with the skill and its own model. Fixed, so that runs can be compared.",
+  "ids": [
+    "q005",
+    "q015",
+    "q023",
+    "q028",
+    "q040",
+    "q051",
+    "q053",
+    "q055",
+    "q057",
+    "q060",
+    "q065",
+    "q073",
+    "q082",
+    "q086",
+    "q090",
+    "q096",
+    "q099",
+    "q127",
+    "q132",
+    "q138"
+  ]
+}

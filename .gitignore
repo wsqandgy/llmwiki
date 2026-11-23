@@ -1,0 +1,21 @@
+node_modules/
+.DS_Store
+*.log
+
+# Local data directories and SQLite files
+/data/
+*.db
+*.db-wal
+*.db-shm
+*.sock
+
+# Access tokens written to files, such as the one scripts/setup-server.sh leaves
+*.token
+
+# Agent working files produced by the CLI
+/ctx/
+/draft/
+/notes/
+
+# Packages as published, built by scripts/build-packages.mjs
+/build/

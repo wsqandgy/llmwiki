@@ -1,0 +1,14 @@
+{
+  "name": "@llmwiki/cli",
+  "version": "0.1.0",
+  "private": true,
+  "description": "LLMWiki command-line client for agents: import sources, compile wiki entries and query them.",
+  "type": "module",
+  "license": "UNLICENSED",
+  "bin": {
+    "llmwiki": "./src/bin.ts"
+  },
+  "dependencies": {
+    "@llmwiki/contracts": "*"
+  }
+}

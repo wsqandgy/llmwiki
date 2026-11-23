@@ -1,0 +1,60 @@
+# LLMWiki server.
+#
+#   docker compose up -d
+#   docker compose exec llmwiki llmwiki-server admin space create manual
+#   docker compose exec llmwiki llmwiki-server admin agent create codex-a --space manual --role write
+#
+# As it stands the server is reachable from this machine only, at http://127.0.0.1:8787;
+# the same address in a browser opens the web interface.
+# For agents and people on other machines, add HTTPS:
+#
+#   LLMWIKI_DOMAIN=kb.example.com docker compose --profile https up -d
+#
+# The access token of an agent is sent with every request. Do not publish port 8787 to
+# other machines without TLS in front of it.
+#
+# Signing in to the web interface as administrator is off until a password is set:
+#
+#   docker compose exec llmwiki llmwiki-server admin web password
+
+services:
+  llmwiki:
+    build: .
+    image: llmwiki-server:local
+    restart: unless-stopped
+    volumes:
+      # Everything the server keeps: the database, its backups, and the admin socket.
+      - llmwiki-data:/data
+    ports:
+      - "127.0.0.1:8787:8787"
+    environment:
+      # Tells the server that Caddy is in front of it; empty without the "https" profile.
+      LLMWIKI_DOMAIN: ${LLMWIKI_DOMAIN:-}
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  caddy:
+    profiles: ["https"]
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - llmwiki
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      LLMWIKI_DOMAIN: ${LLMWIKI_DOMAIN:-}
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  llmwiki-data:
+  caddy-data:
+  caddy-config:
