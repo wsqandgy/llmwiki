@@ -12,10 +12,13 @@
     "node": ">=22.18"
   },
   "scripts": {
+    "pretest": "node eval/recall.mjs --verify-only",
     "test": "node --disable-warning=ExperimentalWarning --test \"packages/*/test/**/*.test.ts\" \"test/**/*.test.ts\"",
+    "posttest": "node eval/recall.mjs --offline",
     "typecheck": "tsc -p tsconfig.json",
     "build": "node scripts/build-packages.mjs",
-    "test:package": "node scripts/build-packages.mjs && node scripts/package-smoke.mjs"
+    "test:package": "node scripts/build-packages.mjs && node scripts/package-smoke.mjs",
+    "eval:recall": "node eval/recall.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.18.0",

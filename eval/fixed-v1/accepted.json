@@ -1,0 +1,152 @@
+{
+  "suiteHash": "2428772a918cabd16269844be5f6eb6f461cf5947f6b5d53467930d82b39987d",
+  "compiledSha256": "c3dea130f428e2edc30c50d35a359690dde74c1af636b0a76dce120883a3790a",
+  "natural": {
+    "misses": {
+      "either": [
+        "q049",
+        "q050",
+        "q052",
+        "q054",
+        "q055",
+        "q056",
+        "q057",
+        "q110",
+        "q113",
+        "q128",
+        "q134",
+        "q150"
+      ],
+      "raw": [
+        "q047",
+        "q049",
+        "q050",
+        "q051",
+        "q052",
+        "q053",
+        "q054",
+        "q055",
+        "q056",
+        "q057",
+        "q085",
+        "q110",
+        "q113",
+        "q128",
+        "q132",
+        "q134",
+        "q150"
+      ],
+      "wiki": [
+        "q001",
+        "q004",
+        "q026",
+        "q038",
+        "q049",
+        "q050",
+        "q052",
+        "q054",
+        "q055",
+        "q056",
+        "q057",
+        "q066",
+        "q102",
+        "q106",
+        "q108",
+        "q110",
+        "q111",
+        "q112",
+        "q113",
+        "q117",
+        "q119",
+        "q128",
+        "q134",
+        "q142",
+        "q144",
+        "q145",
+        "q146",
+        "q149",
+        "q150",
+        "q161"
+      ],
+      "empty": [
+        "q092",
+        "q095",
+        "q096",
+        "q097",
+        "q098",
+        "q100",
+        "q101",
+        "q125"
+      ],
+      "missingSources": [
+        "q085/manuals/store-operations-handbook.md",
+        "q085/meetings/2026-03-ops-review.md",
+        "q091/en/2026-05-imported-desk-minutes.md",
+        "q091/en/special-order-procedure.md",
+        "q108/manuals/spine-inventory-system.md",
+        "q149/manuals/store-operations-handbook.md"
+      ]
+    }
+  },
+  "keywords": {
+    "misses": {
+      "either": [
+        "q047",
+        "q049",
+        "q050",
+        "q052",
+        "q055",
+        "q057",
+        "q110",
+        "q113",
+        "q134",
+        "q150"
+      ],
+      "raw": [
+        "q047",
+        "q049",
+        "q050",
+        "q051",
+        "q052",
+        "q053",
+        "q055",
+        "q057",
+        "q110",
+        "q113",
+        "q132",
+        "q134",
+        "q150",
+        "q162"
+      ],
+      "wiki": [
+        "q004",
+        "q036",
+        "q038",
+        "q047",
+        "q049",
+        "q050",
+        "q052",
+        "q055",
+        "q057",
+        "q110",
+        "q113",
+        "q134",
+        "q142",
+        "q150"
+      ],
+      "empty": [
+        "q092",
+        "q095",
+        "q096",
+        "q097",
+        "q098",
+        "q101",
+        "q125"
+      ],
+      "missingSources": [
+        "q091/en/2026-05-imported-desk-minutes.md",
+        "q091/en/special-order-procedure.md"
+      ]
+    }
+  }
+}

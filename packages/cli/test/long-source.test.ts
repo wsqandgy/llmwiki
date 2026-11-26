@@ -185,6 +185,12 @@ describe('compile: a long source', () => {
             lines: [[1, 6], [7, 10], [11, 14], [15, 18]][at],
             // The title as the source has it; only the comment in the chunk file is made safe.
             headingPath: at === 0 ? [] : [TITLE_TEXT],
+            sections: [
+              [{ line: 1, title: TITLE_TEXT }, { line: 3, title: 'Opening' }],
+              [{ line: 7, title: 'Checkout' }],
+              [{ line: 11, title: 'Returns' }],
+              [{ line: 15, title: 'Closing' }],
+            ][at],
             noteStatus: 'new',
           })),
           builtWikis: [],

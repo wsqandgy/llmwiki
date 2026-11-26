@@ -292,6 +292,7 @@ export interface SourceChunk {
   lines: [number, number];
   /** Titles of the headings the chunk starts under, outermost first. A heading it starts with is not one of them. */
   headingPath: string[];
+  sections: Array<{ line: number; title: string }>;
 }
 
 /** `splitIntoChunks`, with what a reader needs to place each chunk in the source. */
@@ -306,6 +307,11 @@ export function chunkSource(body: string, targetTokens: number): SourceChunk[] {
     const headingPath = piece.start > first.start && first.heading !== undefined ? [...first.path, first.heading] : [...first.path];
     while (lines[at]!.end < piece.end) at += 1;
     const text = body.slice(piece.start, piece.end);
-    return { index: position + 1, text, sha256: sha256Hex(text), estimatedTokens: tokens(piece.size), lines: [firstLine, at + 1], headingPath };
+    const sections = [];
+    for (let line = firstLine - 1; line <= at; line += 1) {
+      const heading = lines[line]!;
+      if (heading.start >= piece.start && heading.heading !== undefined) sections.push({ line: line + 1, title: heading.heading });
+    }
+    return { index: position + 1, sections, text, sha256: sha256Hex(text), estimatedTokens: tokens(piece.size), lines: [firstLine, at + 1], headingPath };
   });
 }

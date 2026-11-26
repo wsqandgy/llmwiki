@@ -68,6 +68,7 @@ the exception: its later rounds reuse the context directory (see "Long sources")
    source in the context (`done`, `partial`, or `no_output` with a reason).
    - Update a candidate (put its `wikiId` in `meta.json`) when it is the same topic. Start
      from its full current text and merge; do not replace it with a shorter summary.
+   - For a procedure with unfamiliar terminology, give a short, everyday question as a heading and answer it immediately with the sourced rule. Describe the situation a reader observes before they know its formal name. Keep aliases for genuine alternate names.
    - Writing nothing is a valid result: mark the source `no_output` and say why.
    - Typed relations and tags go in `meta.json` as `rules.md` says, and only where the
      source gives grounds for them. `context.json` → `tags` lists the tags the space
@@ -102,6 +103,7 @@ command has cut it into chunks and listed them under `raws[].chunks`: each has a
    note to the chunk; never type or change a checksum). Write what the chunk covers, and
    every detail an entry may need: figures with their units, steps, conditions, who is
    responsible. The notes must be enough to write entries from without re-reading.
+   Use each chunk’s `sections` (heading and source line) as a checklist. For each operational section, record the trigger, responsible role, action, deadline and exceptions that actually occur. Keep table headers with the lookup rows. Map each section to the topic entry that will carry it, or record why it has no reusable content. Include a section continued from the preceding chunk. Older contexts give the headings in the chunk text.
 2. **Check the notes.**
    ```sh
    llmwiki compile notes --context <work>/ctx --json
@@ -112,6 +114,7 @@ command has cut it into chunks and listed them under `raws[].chunks`: each has a
    you need a detail. Do not write one entry per chunk, and do not mark the source `done`,
    `partial` or `no_output` before every chunk is read: `compile apply` sends nothing while
    a note is missing.
+   Before marking the source done, reconcile the checklist against the actual draft bodies and existing entries. Read back any missing or overly compressed section, including the final chunk. Record the specific follow-up in a partial round if work remains.
 4. **Never copy a `<!-- llmwiki-source-chunk … -->` line into an entry.** Those lines belong
    to the reading, and the server rejects a body that contains one.
 

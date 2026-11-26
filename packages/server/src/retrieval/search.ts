@@ -26,7 +26,7 @@ import { nameKey } from '../text/normalize.ts';
 import { TOKENIZER_VERSION, countCovered, isCjkToken, quoteToken, tokenize } from '../text/tokenize.ts';
 import { SOURCE_SUMMARY_TYPE } from './index-writer.ts';
 import { buildQueryTerms, isSufficient, keywordTerms, selectPassage, type QueryTerms } from './passage.ts';
-import { normalizeQuery } from './query-normalize.ts';
+import { normalizeQuery, spokenKeywords } from './query-normalize.ts';
 
 // Tuning constants. The relative order matters more than the values: an exact name beats a
 // phrase in a head field, which beats a phrase in the body, which beats loose token matches.
@@ -578,13 +578,40 @@ export function search(db: Db, input: SearchInput): QueryResponse {
       const wiki = hydrateWiki(db, hit, query, { hit });
       if (wiki) response.wikis.push(wiki);
     }
-    response.wikis.push(...relatedEntries(db, response.wikis, query, scope, limit - response.wikis.length));
 
     for (const hit of recall(db, RAW, query, scope).ranked().slice(0, QUERY_RAW_LIMIT * MAX_EXAMINED_PER_RESULT)) {
       if (response.raws.length >= QUERY_RAW_LIMIT) break;
       const raw = hydrateRaw(db, hit, query);
       if (raw) response.raws.push(raw);
     }
+
+    if (response.wikis.length < limit || response.raws.length < QUERY_RAW_LIMIT) {
+      const words = spokenKeywords(query.normalized);
+      if (words.length > 0) {
+        const fallback = parseQuery(words.join(' '));
+        const supports = (title: string, excerpt: QueryWikiHit['excerpt']): boolean => {
+          const passage = [title, ...excerpt.headingPath, excerpt.text].join(' ').toLowerCase();
+          return words.filter((word) => passage.includes(word.toLowerCase())).length >= Math.max(2, Math.ceil(words.length / 2));
+        };
+        if (response.wikis.length < limit) {
+          for (const hit of recall(db, WIKI, fallback, scope).ranked().slice(0, limit * MAX_EXAMINED_PER_RESULT)) {
+            if (response.wikis.some((wiki) => wiki.spaceId === hit.spaceId && wiki.wikiId === hit.objectId)) continue;
+            const wiki = hydrateWiki(db, hit, fallback, { hit });
+            if (wiki && supports(wiki.title, wiki.excerpt)) response.wikis.push(wiki);
+            if (response.wikis.length === limit) break;
+          }
+        }
+        if (response.raws.length < QUERY_RAW_LIMIT) {
+          for (const hit of recall(db, RAW, fallback, scope).ranked().slice(0, QUERY_RAW_LIMIT * MAX_EXAMINED_PER_RESULT)) {
+            if (response.raws.some((raw) => raw.spaceId === hit.spaceId && raw.rawId === hit.objectId)) continue;
+            const raw = hydrateRaw(db, hit, fallback);
+            if (raw && supports(raw.title, raw.excerpt)) response.raws.push(raw);
+            if (response.raws.length === QUERY_RAW_LIMIT) break;
+          }
+        }
+      }
+    }
+    response.wikis.push(...relatedEntries(db, response.wikis, query, scope, limit - response.wikis.length));
     const absent = absentTerms(db, query.normalized, spaces);
     if (absent.length > 0) response.absentTerms = absent;
     return response;

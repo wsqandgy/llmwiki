@@ -133,8 +133,18 @@ class NodeSqliteDb implements Db {
 
   run(sql: string, params?: SqlParams): RunResult {
     try {
-      const result = this.#bind(sql, params, (statement, args) => statement.run(...args));
-      return { changes: Number(result.changes), lastInsertRowid: result.lastInsertRowid };
+      // SQLite can leave a 64-bit internal FTS rowid in the connection after an index write.
+      // Node 26 checks that metadata even for the following DELETE or UPDATE.
+      const result = this.#bind(sql, params, (statement, args) => {
+        statement.setReadBigInts(true);
+        try {
+          return statement.run(...args);
+        } finally {
+          statement.setReadBigInts(false);
+        }
+      });
+      const id = result.lastInsertRowid;
+      return { changes: Number(result.changes), lastInsertRowid: Number.isSafeInteger(Number(id)) ? Number(id) : id };
     } catch (error) {
       throw classify(error);
     }

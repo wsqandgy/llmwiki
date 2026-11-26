@@ -92,3 +92,19 @@ export function normalizeQuery(query: string): string {
   const withoutTail = stripTail(withoutLead).trim();
   return withoutTail || withoutLead || collapsed;
 }
+
+// ICU separates content words from the grammatical characters in a spoken Chinese question.
+// Keep literal matches first. The fallback requires two distinct words in the returned passage.
+const chineseWords = new Intl.Segmenter('zh', { granularity: 'word' });
+const questionWords = new Set(
+  '怎么 怎样 如何 为什么 什么 多少 哪些 哪个 哪里 哪儿 时候 谁的 是否 能否 可以 能够 需要 应该 仍然 还有 已经 如果 一个 这个 那个 这些 那些 这样 那样 我们 你们 他们 有人 一下 一直 到底 现在 还是'.split(' '),
+);
+
+export function spokenKeywords(query: string): string[] {
+  if (query.length < 9 || !/[吗么谁几怎哪啥能得？?]|如何|是否|多少/u.test(query) || !/\p{Script=Han}/u.test(query)) return [];
+  const terms = new Set<string>();
+  for (const { segment, isWordLike } of chineseWords.segment(query)) {
+    if (isWordLike && segment.length >= 2 && !questionWords.has(segment)) terms.add(segment);
+  }
+  return terms.size >= 2 && terms.size <= 12 ? [...terms] : [];
+}

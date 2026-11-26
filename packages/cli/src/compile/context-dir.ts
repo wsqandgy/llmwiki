@@ -67,6 +67,8 @@ export interface ContextChunkEntry {
   headingPath: string[];
   /** `reused`: the note was written for this very text under an earlier context, and kept. */
   noteStatus: 'new' | 'reused';
+  /** Headings starting inside the chunk, with source line numbers. Older contexts omit this. */
+  sections?: SourceChunk['sections'];
 }
 
 export interface ContextRawEntry {
@@ -304,6 +306,7 @@ export function writeContextDir(
                 estimatedTokens: chunk.estimatedTokens,
                 lines: chunk.lines,
                 headingPath: chunk.headingPath,
+                sections: chunk.sections,
                 noteStatus: notes?.[at]?.status ?? 'new',
               })),
             }),

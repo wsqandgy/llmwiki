@@ -7,7 +7,7 @@ import { isApiError } from '../src/errors.ts';
 import { archiveRaw, importRaw, prepareImport, restoreRaw, type Actor, type ServiceDeps } from '../src/raw/service.ts';
 import { findIndexProblems } from '../src/retrieval/index-writer.ts';
 import { buildQueryTerms, selectExcerpt, selectPassage } from '../src/retrieval/passage.ts';
-import { normalizeQuery } from '../src/retrieval/query-normalize.ts';
+import { normalizeQuery, spokenKeywords } from '../src/retrieval/query-normalize.ts';
 import { rebuildIndex } from '../src/retrieval/reindex.ts';
 import { ensureTokenizerVersion, search } from '../src/retrieval/search.ts';
 import { createTestDb, insertAgent, insertSpace, seedWiki, type TestDb } from './helpers.ts';
@@ -56,6 +56,13 @@ const TAX = `# 个人所得税申报指南
 `;
 
 describe('query normalisation', () => {
+  it('keeps independent content words for spoken Chinese and leaves ordinary keyword searches alone', () => {
+    assert.deepEqual(spokenKeywords('维修 工单'), []);
+    assert.deepEqual(spokenKeywords('how do I open a ticket?'), []);
+    const words = spokenKeywords('现在这个水泵维修到底应该找谁呢？');
+    assert.ok(words.includes('水泵') && words.includes('维修'));
+    assert.ok(!words.includes('现在') && !words.includes('应该'));
+  });
   const cases: Array<[string, string]> = [
     ['帮我查一下差旅报销是什么', '差旅报销'],
     ['请帮我在知识库里搜索年假制度', '年假制度'],
@@ -200,6 +207,12 @@ describe('search', () => {
   });
 
   afterEach(() => t.close());
+
+  it('finds two concrete words inside a spoken question and keeps the same space boundary', () => {
+    put('s_manual', 'repairs.md', '# 设备联系册\n\n水泵维修由值班工程师受理。');
+    put('s_private', 'other.md', '# 厂务\n\n水泵维修由厂务值班员受理。');
+    assert.deepEqual(rawPaths(find('现在这个水泵维修到底应该找谁呢？')), ['repairs.md']);
+  });
 
   it('finds a source that has not been compiled yet', () => {
     const response = find('年假');

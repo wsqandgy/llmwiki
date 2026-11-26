@@ -37,6 +37,13 @@ describe('database driver', () => {
     assert.equal(pragma('synchronous'), 2);
   });
 
+  it('preserves 64-bit rowids in write metadata and keeps normal reads numeric', () => {
+    const id = 9007199254740993n;
+    assert.equal(t.db.run('INSERT INTO parent (rowid, id) VALUES (?, ?)', [id, 'large']).lastInsertRowid, id);
+    assert.equal(t.db.run('DELETE FROM parent WHERE rowid = ?', [id]).changes, 1);
+    assert.equal(count('parent'), 0);
+  });
+
   it('accepts positional and named parameters', () => {
     t.db.run('INSERT INTO parent (id) VALUES (?)', ['a']);
     t.db.run('INSERT INTO parent (id) VALUES (:id)', { id: 'b' });

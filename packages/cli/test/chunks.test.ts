@@ -258,6 +258,13 @@ describe('chunkSource', () => {
     assert.deepEqual(chunkSource('', 10), []);
   });
 
+  it('lists each real section at its source line and skips headings inside code fences', () => {
+    const body = '# Returns\n\n~~~text\n## literal\n~~~\n## Exceptions\n\n' + 'Notes. '.repeat(80);
+    assert.deepEqual(chunkSource(body, 15).flatMap((chunk) => chunk.sections), [
+      { line: 1, title: 'Returns' }, { line: 6, title: 'Exceptions' },
+    ]);
+  });
+
   it('cuts the same source the same way every time', () => {
     const body = `# 门店手册\n\n${'## 收银规则\n\n单笔超过 2000 元需店长复核，日结差额超过 50 元要写说明。\n\n'.repeat(40)}`;
     const first = chunkSource(body, 120).map((chunk) => chunk.sha256);
