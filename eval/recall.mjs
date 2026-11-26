@@ -9,7 +9,7 @@ import { normalizeBody } from '../packages/contracts/src/text.ts';
 
 const { values } = parseArgs({ options: {
   cli: { type: 'string', default: 'llmwiki' }, space: { type: 'string' }, out: { type: 'string' },
-  baseline: { type: 'string' }, offline: { type: 'boolean' }, 'verify-only': { type: 'boolean' },
+  baseline: { type: 'string' }, offline: { type: 'boolean' }, 'verify-only': { type: 'boolean' }, 'facts-only': { type: 'boolean' },
 } });
 const root = import.meta.dirname;
 const fixture = join(root, 'fixed-v1');
@@ -65,6 +65,39 @@ if (start) {
     throw Error('space must contain exactly the pinned source paths and contents');
   }
 }
+async function checkVersions() {
+  if (start && JSON.stringify(await versions()) !== JSON.stringify(start)) throw Error('source or entry revisions changed during evaluation');
+}
+
+const query = (text) => local ? local.query(text) : cli(['query', '--', text]);
+if (values['facts-only']) {
+  const { scoreRetrievedFacts } = await import('./retrieved-facts.mjs');
+  const { weightsOf } = await import('./told.mjs');
+  const snapshot = new Map(JSON.parse(compiledFile).wikis.map((w) => [w.slug, w]));
+  const getEntry = async (hit) => {
+    if (local) return snapshot.get(hit.slug);
+    const w = await cli(['wiki', 'get', hit.wikiId]);
+    if (w.rev !== hit.rev || w.wikiId !== hit.wikiId) throw Error('entry version changed during evaluation');
+    return w;
+  };
+  const facts = readFileSync(join(root, 'compile-questions.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+  const result = await scoreRetrievedFacts(facts, query, getEntry, weightsOf(join(root, 'corpus')));
+  await checkVersions();
+  let lostAny = false;
+  const diff = {};
+  if (baseline.facts) {
+    for (const [metric, now] of Object.entries(result.misses)) {
+      const prev = baseline.facts.misses[metric];
+      const lost = now.filter((id) => !prev.includes(id));
+      diff[metric] = { lost, gained: prev.filter((id) => !now.includes(id)) };
+      if (lost.length) lostAny = true;
+    }
+  }
+  const report = { suiteHash, space: values.space ?? 'offline', versions: start, facts: result, diff };
+  if (values.out) writeFileSync(values.out, JSON.stringify(report, null, 2) + '\n', { flag: 'wx' });
+  console.log(JSON.stringify({ summary: result.summary, diff }, null, 2));
+  process.exit(lostAny ? 1 : 0);
+}
 const questions = readFileSync(join(root, 'questions.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
 function totals(items, misses) {
   const positives = items.filter((q) => q.expected.length);
@@ -88,7 +121,7 @@ for (const mode of ['natural', 'keywords']) {
       const q = questions[index++];
       // Use the normal CLI limit, as in the first run. Score the first five from each list.
       const text = q['query_' + mode];
-      const res = local ? local.query(text) : await cli(['query', '--', text]);
+      const res = await query(text);
       const raw = res.raws.slice(0, 5).map((r) => r.path);
       const wiki = res.wikis.slice(0, 5).map((w) => w.sources.map((s) => s.path));
       const covered = q.expected.filter((path) => raw.includes(path) || wiki.flat().includes(path));
@@ -112,7 +145,7 @@ for (const mode of ['natural', 'keywords']) {
   for (const group of groups) summary[group] = totals(questions.filter((q) => q.split === group || q.category === group), misses);
   result[mode] = { summary, misses, details: details.sort((a, b) => a.id.localeCompare(b.id)) };
 }
-if (start && JSON.stringify(await versions()) !== JSON.stringify(start)) throw Error('source or entry revisions changed during evaluation');
+await checkVersions();
 const diff = {};
 let regressed = false;
 for (const [mode, { misses }] of Object.entries(result)) {

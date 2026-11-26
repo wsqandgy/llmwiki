@@ -68,6 +68,8 @@ describe('query normalisation', () => {
     ['请帮我在知识库里搜索年假制度', '年假制度'],
     ['请在知识库里搜索“丙”', '“丙”'],
     ['请问发票抬头是什么意思？', '发票抬头'],
+    ['存放自行车的地方在哪儿？', '存放自行车的地方'],
+    ['海关查验如何处理？', '海关查验'],
     ['我想了解一下年假政策', '年假政策'],
     ['查一下报销流程', '报销流程'],
     ['年假和事假有什么区别', '年假和事假'],
@@ -207,6 +209,34 @@ describe('search', () => {
   });
 
   afterEach(() => t.close());
+
+  it('retrieves a paraphrased passage and respects space, tags and archival after warming the cache', () => {
+    const body = '# 失物服务\n\n旅客遗失行李时，由服务台登记并协助寻回。';
+    const doc = put('s_manual', 'luggage.md', body);
+    put('s_private', 'internal.md', body);
+    const query = '乘客丢失包裹应找服务人员';
+    const hit = find(query).raws.find((r) => r.rawId === doc);
+    assert.ok(hit);
+    assert.equal(hit.spaceId, 's_manual');
+    assert.ok(body.includes(hit.excerpt.text));
+    assert.deepEqual(search(t.db, { spaceIds: ['s_manual'], tags: ['missing'], query }).raws, []);
+    archiveRaw(deps, 's_manual', doc);
+    assert.ok(!find(query).raws.some((r) => r.path === 'luggage.md' || r.path === 'internal.md'));
+  });
+
+  it('uses the bounded FTS candidate pool when the collection outgrows an exhaustive scan', () => {
+    for (let i = 0; i < 97; i++) put('s_manual', `shelf-${i}.md`, `# 标牌 ${i}\n\n陈列区灯具按编号登记，每月核验。`);
+    const body = '# 车务\n\n轮胎漏气时联系修理厂，由维修人员补胎。';
+    const doc = put('s_manual', 'wheel.md', body);
+    const hit = find('汽车轮胎漏气应该找谁帮忙').raws.find((r) => r.rawId === doc);
+    assert.ok(hit && body.includes(hit.excerpt.text));
+  });
+
+  it('preserves partial evidence for an A-not-A question with spaces', () => {
+    const query = '差旅报销规定 褪色 换不换';
+    assert.ok(find(query).raws.length > 0);
+    assert.deepEqual(find('差旅报销规定 星舰 曲速').raws, []);
+  });
 
   it('finds two concrete words inside a spoken question and keeps the same space boundary', () => {
     put('s_manual', 'repairs.md', '# 设备联系册\n\n水泵维修由值班工程师受理。');

@@ -90,7 +90,10 @@ export function normalizeQuery(query: string): string {
   const collapsed = query.trim().replace(/\s+/gu, ' ');
   const withoutLead = stripLead(collapsed).trim();
   const withoutTail = stripTail(withoutLead).trim();
-  return withoutTail || withoutLead || collapsed;
+  const location = /^(\p{Script=Han}{2,16}?)(?:在哪儿|在哪里|在哪)$/u.exec(withoutTail);
+  // Keep the verb in a full sentence. It is wrapping when a short topic stands alone.
+  const procedure = /^(\p{Script=Han}{2,4})(?:怎么处理|如何处理)$/u.exec(withoutTail);
+  return location?.[1] || procedure?.[1] || withoutTail || withoutLead || collapsed;
 }
 
 // ICU separates content words from the grammatical characters in a spoken Chinese question.

@@ -105,7 +105,7 @@ try {
   if (!existsSync(join(skills, 'llmwiki-skill', 'SKILL.md'))) fail('the skill was not installed from the package');
 
   const imported = JSON.parse(run('llmwiki', ['raw', 'import', join(root, 'eval', 'corpus', 'policies'), '--json']));
-  const found = JSON.parse(run('llmwiki', ['query', '--json', '--', '出差住宿上限']));
+  const found = JSON.parse(run('llmwiki', ['query', '--json', '--', '出差住宿的费用上限是多少']));
   if (!Array.isArray(found.raws) || found.raws.length === 0) fail('a query found nothing in what was just imported');
   const context = join(work, 'ctx');
   run('llmwiki', ['compile', 'context', '--raw-path', found.raws[0].path, '--out', context, '--json']);
@@ -137,7 +137,7 @@ try {
   commands += 1;
   const asked = [
     { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'smoke', version: '0' } } },
-    { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'query', arguments: { query: '出差住宿上限' } } },
+    { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'query', arguments: { query: '出差住宿的费用上限是多少' } } },
   ];
   const mcp = spawnSync(bin('llmwiki'), ['mcp'], { env, encoding: 'utf8', cwd: work, input: `${asked.map((message) => JSON.stringify(message)).join('\n')}\n` });
   const answers = mcp.stdout.trim().split('\n').map((line) => JSON.parse(line));

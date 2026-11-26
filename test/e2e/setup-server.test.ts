@@ -71,7 +71,7 @@ describe('setup script: no service manager', { skip }, () => {
 
     // What was installed is the code without its tests, and needs no package manager.
     const app = join(temp.root, 'app');
-    assert.deepEqual(readdirSync(join(app, 'packages/server')).sort(), ['migrations', 'package.json', 'rules', 'src', 'web']);
+    assert.deepEqual(readdirSync(join(app, 'packages/server')).sort(), ['migrations', 'models', 'package.json', 'rules', 'src', 'web']);
     assert.equal(readlinkSync(join(app, 'node_modules/@llmwiki/contracts')), '../../packages/contracts');
     const version = await exec(join(app, 'bin/llmwiki'), ['--version'], baseEnv());
     assert.equal(version.code, 0, version.stderr);

@@ -33,7 +33,7 @@ if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version ?? '')) {
 /** Directories copied into a package beside the compiled code: [from, relative to the repository; to, relative to the package]. */
 const PACKAGES = {
   contracts: { assets: [] },
-  server: { assets: [['packages/server/migrations', 'migrations'], ['packages/server/rules', 'rules'], ['packages/server/web', 'web']] },
+  server: { assets: [['packages/server/models', 'models'], ['packages/server/migrations', 'migrations'], ['packages/server/rules', 'rules'], ['packages/server/web', 'web']] },
   cli: { assets: [['skills', 'skills']] },
 };
 

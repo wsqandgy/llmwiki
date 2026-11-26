@@ -11,6 +11,7 @@ import {
   QUERY_MAX_CHARS,
   QUERY_MAX_LIMIT,
   QUERY_RAW_LIMIT,
+  type Excerpt,
   type QueryLink,
   type QueryRawHit,
   type QueryRelation,
@@ -26,6 +27,7 @@ import { nameKey } from '../text/normalize.ts';
 import { TOKENIZER_VERSION, countCovered, isCjkToken, quoteToken, tokenize } from '../text/tokenize.ts';
 import { SOURCE_SUMMARY_TYPE } from './index-writer.ts';
 import { buildQueryTerms, isSufficient, keywordTerms, selectPassage, type QueryTerms } from './passage.ts';
+import { bestSemanticPassage, semanticQuery } from './semantic.ts';
 import { normalizeQuery, spokenKeywords } from './query-normalize.ts';
 
 // Tuning constants. The relative order matters more than the values: an exact name beats a
@@ -318,7 +320,7 @@ function addExactNames(db: Db, board: Scoreboard, query: ParsedQuery, scope: Sco
  * answer: it asked for a deposit "and" a cut-off time, the document that changed both
  * covers them in two sections, and neither section alone repeated enough of the question.
  */
-function coversEnough(hit: Scored, sufficient: boolean): boolean {
+function coversEnough(hit: Pick<Scored, 'pinned'>, sufficient: boolean): boolean {
   return hit.pinned || sufficient;
 }
 
@@ -328,7 +330,7 @@ type Target = Pick<Scored, 'spaceId' | 'objectId' | 'rev'>;
  * Reads an entry for the result list. An entry found by the query (`hit`) must pass the
  * coverage rule; one reached through a link (`via`) is context and is taken as it is.
  */
-function hydrateWiki(db: Db, hit: Target, query: ParsedQuery, accept: { hit: Scored } | { via: NonNullable<QueryWikiHit['via']> }): QueryWikiHit | undefined {
+function hydrateWiki(db: Db, hit: Target, query: ParsedQuery, accept: { hit: Scored } | { semantic: Excerpt } | { via: NonNullable<QueryWikiHit['via']> }): QueryWikiHit | undefined {
   const row = db.get<{
     slug: string;
     type: string;
@@ -349,7 +351,7 @@ function hydrateWiki(db: Db, hit: Target, query: ParsedQuery, accept: { hit: Sco
   if (!row) return undefined;
   const aliases = JSON.parse(row.aliases) as string[];
   const context = [row.title, row.slug, ...aliases, row.summary, row.judgment ?? ''].join('\n');
-  const passage = selectPassage(row.body, query.terms, context);
+  const passage = 'semantic' in accept ? { excerpt: accept.semantic, sufficient: true } : selectPassage(row.body, query.terms, context);
   if ('hit' in accept && !coversEnough(accept.hit, passage.sufficient)) return undefined;
 
   const sources = db.all<Omit<QuerySource, 'updated'>>(
@@ -461,7 +463,7 @@ function relatedEntries(db: Db, matches: readonly QueryWikiHit[], query: ParsedQ
   return related;
 }
 
-function hydrateRaw(db: Db, hit: Scored, query: ParsedQuery): QueryRawHit | undefined {
+function hydrateRaw(db: Db, hit: Target & { pinned: boolean }, query: ParsedQuery, semantic?: Excerpt): QueryRawHit | undefined {
   const row = db.get<{ path: string; title: string; body: string }>(
     `SELECT r.path AS path, v.title AS title, v.body AS body
        FROM raw r
@@ -470,7 +472,7 @@ function hydrateRaw(db: Db, hit: Scored, query: ParsedQuery): QueryRawHit | unde
     [hit.spaceId, hit.objectId, hit.rev],
   );
   if (!row) return undefined;
-  const passage = selectPassage(row.body, query.terms, `${row.title}\n${row.path.replaceAll('/', ' ')}`);
+  const passage = semantic ? { excerpt: semantic, sufficient: true } : selectPassage(row.body, query.terms, `${row.title}\n${row.path.replaceAll('/', ' ')}`);
   if (!coversEnough(hit, passage.sufficient)) return undefined;
   return {
     kind: 'raw',
@@ -516,6 +518,151 @@ function absentTerms(db: Db, normalized: string, spaces: string): string[] {
     if (!occurs) absent.push(term);
   }
   return absent;
+}
+
+type SemanticInput = NonNullable<ReturnType<typeof semanticQuery>>;
+interface SemanticMatch extends Target { score: number; excerpt: Excerpt }
+
+function semanticPassage(db: Db, kind: KindSpec, hit: Target, query: SemanticInput) {
+  const key = [kind.kind, hit.spaceId, hit.objectId, hit.rev].join('/');
+  return bestSemanticPassage(db, key, () => db.get<{ title: string; body: string }>(
+    `SELECT title, body FROM ${kind.kind}_versions WHERE space_id=? AND ${kind.idColumn}=? AND rev=?`,
+    [hit.spaceId, hit.objectId, hit.rev],
+  ), query);
+}
+
+/** Public-vocabulary expansion gets a bounded pool from the existing FTS index; only
+ * active, in-scope revisions enter the passage reranker. Identical revisions reuse vectors.
+ */
+function semanticMatches(db: Db, kind: KindSpec, scope: Scope, query: ParsedQuery, semantic: SemanticInput): SemanticMatch[] {
+  const tagged = tagsOf(kind, scope);
+  const budget = 2 * 1024 * 1024;
+  type Candidate = Target & { bytes: number };
+  const columns = `s.space_id AS spaceId, s.${kind.idColumn} AS objectId, s.rev, v.bytes`;
+  const version = `CROSS JOIN ${kind.kind}_versions v ON v.space_id=s.space_id AND v.${kind.idColumn}=s.${kind.idColumn} AND v.rev=s.rev`;
+  const statement = `SELECT ${columns} FROM ${kind.fts} CROSS JOIN ${kind.search} s ON s.doc_id = ${kind.fts}.rowid ${version}
+    WHERE ${kind.fts} MATCH ? AND ${SPACE_FILTER}${tagged.sql} ORDER BY rank, s.space_id, s.${kind.idColumn} LIMIT 24`;
+  const candidates = new Map<string, Candidate>();
+  // Compare small collections exhaustively, even when paraphrases share no tokens.
+  // Probe at most 97 indexed ids, even when the tag matches nothing in a large space.
+  const small = db.all<Candidate & { allowed: number }>(
+    `SELECT ${columns}, (1${tagged.sql}) AS allowed FROM ${kind.search} s ${version}
+     WHERE ${SPACE_FILTER} AND s.${kind.idColumn} > '' LIMIT 97`, [...tagged.params, scope.spaces]);
+  if (small.length <= 96 && small.reduce((sum, row) => sum + row.bytes, 0) <= budget) {
+    for (const hit of small) {
+      if (hit.allowed) candidates.set(hit.spaceId + '/' + hit.objectId, hit);
+    }
+  } else {
+    const expansions = new Set(semantic.words.flatMap((word) => tokenize(word).ranking));
+    for (const tokens of [query.tokens, [...expansions]]) {
+      const match = tokens.map(quoteToken).join(' OR ');
+      if (!match) continue;
+      for (const hit of db.all<Candidate>(statement, [match, scope.spaces, ...tagged.params])) {
+        candidates.set(hit.spaceId + '/' + hit.objectId, hit);
+      }
+    }
+  }
+  const results: SemanticMatch[] = [];
+  let remaining = budget;
+  for (const hit of candidates.values()) {
+    if (hit.bytes > remaining || hit.bytes > 256 * 1024) continue;
+    remaining -= hit.bytes;
+    const match = semanticPassage(db, kind, hit, semantic);
+    if (match && match.score >= 0.55) results.push({ ...hit, ...match });
+  }
+  return results.sort((a, b) => b.score - a.score || a.spaceId.localeCompare(b.spaceId) || a.objectId.localeCompare(b.objectId));
+}
+
+/** Promote independent passage evidence without evicting the only citation to an
+ * already visible source. Several entries frequently cite the same manual. */
+function blendWikis(items: QueryWikiHit[], promoted: QueryWikiHit[], limit: number): QueryWikiHit[] {
+  const width = Math.min(5, limit);
+  const key = (w: QueryWikiHit) => w.spaceId + '/' + w.wikiId;
+  const sources = (w: QueryWikiHit) => w.sources.map((s) => w.spaceId + '/' + s.rawId);
+  const visible = items.slice(0, width);
+  const pinned = visible.filter((hit) => !hit.via).slice(0, 2);
+  let position = pinned.length;
+  for (const candidate of promoted) {
+    const existing = visible.findIndex((w) => key(w) === key(candidate));
+    if (existing >= 0 && existing < position) continue;
+    if (existing >= 0) {
+      visible.splice(existing, 1);
+    } else if (visible.length === width) {
+      let replace = -1;
+      for (let i = visible.length - 1; i >= position; i--) {
+        const covered = new Set([...visible.slice(0, i), ...visible.slice(i + 1), candidate].flatMap(sources));
+        if (sources(visible[i]!).every((source) => covered.has(source))) {
+          replace = i;
+          break;
+        }
+      }
+      if (replace < 0) continue;
+      visible.splice(replace, 1);
+    }
+    // A lexical match already has a context window (possibly a table or several
+    // clauses). Promotion changes its rank without discarding that evidence.
+    const original = items.find((hit) => key(hit) === key(candidate) && !hit.via);
+    visible.splice(position++, 0, original ?? candidate);
+  }
+  const seen = new Set(visible.map(key));
+  return [...visible, ...items.filter((hit) => !seen.has(key(hit)))].slice(0, limit);
+}
+
+function citedMatch(db: Db, scope: Scope, source: QueryRawHit, semantic: SemanticInput): SemanticMatch | undefined {
+  const tag = tagsOf(WIKI, scope);
+  const citing = db.all<Target>(
+    `SELECT s.space_id AS spaceId, s.wiki_id AS objectId, s.rev
+       FROM wiki_sources c CROSS JOIN wiki_search s ON s.space_id=c.space_id AND s.wiki_id=c.wiki_id AND s.rev=c.wiki_rev
+       CROSS JOIN wiki_versions v ON v.space_id=s.space_id AND v.wiki_id=s.wiki_id AND v.rev=s.rev
+      WHERE c.space_id=? AND c.raw_id=? AND c.raw_rev=? AND v.bytes <= 65536${tag.sql} ORDER BY c.wiki_id LIMIT 32`,
+    [source.spaceId, source.rawId, source.rev, ...tag.params]);
+  let best: SemanticMatch | undefined;
+  for (const hit of citing) {
+    const passage = semanticPassage(db, WIKI, hit, semantic);
+    if (passage && passage.score >= 0.4 && (!best || passage.score > best.score)) best = { ...hit, ...passage };
+  }
+  return best;
+}
+
+function addSemantic(db: Db, scope: Scope, query: ParsedQuery, response: QueryResponse, limit: number): void {
+  const semantic = semanticQuery(query.normalized);
+  if (!semantic) return;
+  const slots = response.wikis.filter((w) => !w.via).length < 2 ? 4 : 2;
+  const matches = semanticMatches(db, WIKI, scope, query, semantic).slice(0, slots);
+  const literal = response.raws.filter((raw) => nameKey(raw.title) === query.phrase || nameKey(raw.excerpt.text).includes(query.phrase));
+  const first = response.raws[0];
+  let source = literal.length === 1 ? literal[0] : undefined;
+  if (!source && first && semantic.phrases.filter((phrase) => first.excerpt.text.includes(phrase)).length >= 3) {
+    source = first;
+  }
+  if (source && query.phrase.length >= 6) {
+    const cited = citedMatch(db, scope, source, semantic);
+    if (cited && !matches.some((hit) => hit.spaceId === cited.spaceId && hit.objectId === cited.objectId)) {
+      matches.unshift(cited);
+      matches.splice(slots);
+    }
+  }
+  const rawMatches = response.raws.length < QUERY_RAW_LIMIT ? semanticMatches(db, RAW, scope, query, semantic).slice(0, 4) : [];
+  const wikis = matches.flatMap((hit) => hydrateWiki(db, hit, query, { semantic: hit.excerpt }) ?? []);
+  // With no literal evidence, require a strong single passage or agreement across
+  // the two channels before surfacing a semantically related topic.
+  if (!response.raws.length && !response.wikis.length) {
+    const strong = [...matches, ...rawMatches].some((hit) => hit.score >= 0.68);
+    const shared = wikis.some((wiki) => wiki.sources.some((s) =>
+      rawMatches.some((raw) => raw.spaceId === wiki.spaceId && raw.objectId === s.rawId)));
+    if (!strong && !shared) return;
+  }
+  response.wikis = blendWikis(response.wikis, wikis, limit);
+  // Raw evidence often contains exact identifiers and table rows. Fill vacancies in this
+  // channel, leaving existing lexical ranks intact.
+  if (response.raws.length < QUERY_RAW_LIMIT) {
+    for (const hit of rawMatches) {
+      if (response.raws.some((r) => r.spaceId === hit.spaceId && r.rawId === hit.objectId)) continue;
+      const raw = hydrateRaw(db, { ...hit, pinned: false }, query, hit.excerpt);
+      if (raw) response.raws.push(raw);
+      if (response.raws.length === QUERY_RAW_LIMIT) break;
+    }
+  }
 }
 
 /** Refuses to search an index that a different tokenizer wrote: the results would be silently wrong. */
@@ -611,9 +758,19 @@ export function search(db: Db, input: SearchInput): QueryResponse {
         }
       }
     }
-    response.wikis.push(...relatedEntries(db, response.wikis, query, scope, limit - response.wikis.length));
     const absent = absentTerms(db, query.normalized, spaces);
     if (absent.length > 0) response.absentTerms = absent;
+    const explicit = keywordTerms(query.normalized);
+    // In a keyword list, refuse matches on a minority of the requested concepts.
+    // A spoken choice such as 能不能 or 开没开 is a question, not a required concept.
+    const conceptList = explicit.every((word) => /^\p{Script=Han}+$/u.test(word) && !/(\p{Script=Han})[不没]\1|[吗呢？?]/u.test(word));
+    if (conceptList && absent.length >= 2 && absent.length * 2 > explicit.length) {
+      response.wikis = [];
+      response.raws = [];
+      return response;
+    }
+    response.wikis.push(...relatedEntries(db, response.wikis, query, scope, limit - response.wikis.length));
+    if (absent.length === 0) addSemantic(db, scope, query, response, limit);
     return response;
   });
 }
