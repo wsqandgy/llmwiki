@@ -1,4 +1,5 @@
 // Compare every fixed question, including previously correct ones, against the selected build.
+import { retrievalQuality } from './retrieval-quality.mjs';
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -9,7 +10,7 @@ import { normalizeBody } from '../packages/contracts/src/text.ts';
 
 const { values } = parseArgs({ options: {
   cli: { type: 'string', default: 'llmwiki' }, space: { type: 'string' }, out: { type: 'string' },
-  baseline: { type: 'string' }, offline: { type: 'boolean' }, 'verify-only': { type: 'boolean' }, 'facts-only': { type: 'boolean' },
+  baseline: { type: 'string' }, offline: { type: 'boolean' }, 'verify-only': { type: 'boolean' }, 'facts-only': { type: 'boolean' }, 'variants-only': { type: 'boolean' },
 } });
 const root = import.meta.dirname;
 const fixture = join(root, 'fixed-v1');
@@ -27,6 +28,10 @@ for (const file of inputs) {
 const suiteHash = hash(JSON.stringify(manifest.files));
 const compiledFile = readFileSync(join(fixture, 'compiled.json'));
 if (hash(compiledFile) !== manifest.compiledSha256) throw Error('compiled snapshot changed');
+const variantsFile = readFileSync(join(root, 'paraphrases-v1.jsonl'));
+const variantsHash = hash(variantsFile);
+if (variantsHash !== read(join(fixture, 'accepted.json')).variants.questionsSha256) throw Error('paraphrases-v1 changed');
+if (values['facts-only'] && values['variants-only']) throw Error('choose one evaluation mode');
 if (values['verify-only']) { console.log('verified fixed-v1 ' + suiteHash); process.exit(0); }
 if (values.offline && values.space) throw Error('choose --offline or --space NAME');
 if (!values.offline && (!values.space || !values.out)) throw Error('supply --offline or --space NAME and --out NEW-REPORT.json');
@@ -70,6 +75,31 @@ async function checkVersions() {
 }
 
 const query = (text) => local ? local.query(text) : cli(['query', '--', text]);
+if (values['variants-only']) {
+  if (baseline.variants?.questionsSha256 !== variantsHash) throw Error('baseline is for a different paraphrase suite');
+  const questions = variantsFile.toString('utf8').trim().split('\n').map(JSON.parse);
+  const details = [];
+  const misses = [];
+  for (const q of questions) {
+    const hits = await query(q.query);
+    const raw = hits.raws.slice(0, 5).map((r) => r.path);
+    const wiki = hits.wikis.slice(0, 5).map((w) => w.sources.map((s) => s.path));
+    const found = new Set([...raw, ...wiki.flat()]);
+    const pass = q.expected.length ? q.expected.some((p) => found.has(p)) : !raw.length && !wiki.length;
+    if (!pass) misses.push(q.id);
+    details.push({ id: q.id, raw, wiki });
+  }
+  await checkVersions();
+  misses.sort();
+  const prev = baseline.variants.misses;
+  const diff = { gained: prev.filter((id) => !misses.includes(id)), lost: misses.filter((id) => !prev.includes(id)) };
+  const quality = retrievalQuality(questions, details);
+  const report = { suiteHash, space: values.space ?? 'offline', versions: start,
+    variants: { questionsSha256: variantsHash, misses, quality, details }, diff };
+  if (values.out) writeFileSync(values.out, JSON.stringify(report, null, 2) + '\n', { flag: 'wx' });
+  console.log(JSON.stringify({ quality, diff }, null, 2));
+  process.exit(diff.lost.length ? 1 : 0);
+}
 if (values['facts-only']) {
   const { scoreRetrievedFacts } = await import('./retrieved-facts.mjs');
   const { weightsOf } = await import('./told.mjs');
@@ -143,7 +173,7 @@ for (const mode of ['natural', 'keywords']) {
   const groups = ['tune', 'holdout', ...new Set(questions.map((q) => q.category))];
   const summary = { all: totals(questions, misses) };
   for (const group of groups) summary[group] = totals(questions.filter((q) => q.split === group || q.category === group), misses);
-  result[mode] = { summary, misses, details: details.sort((a, b) => a.id.localeCompare(b.id)) };
+  result[mode] = { summary, quality: retrievalQuality(questions, details), misses, details: details.sort((a, b) => a.id.localeCompare(b.id)) };
 }
 await checkVersions();
 const diff = {};
@@ -159,5 +189,9 @@ for (const [mode, { misses }] of Object.entries(result)) {
 }
 if (values.out) writeFileSync(values.out, JSON.stringify({ suiteHash, ...(local ? { compiledSha256: manifest.compiledSha256 } : {}), space: values.space ?? 'offline', versions: start, ...result, diff }, null, 2) + '\n', { flag: 'wx' });
 console.table(Object.fromEntries(Object.entries(result).map(([mode, r]) => [mode, r.summary.all])));
+console.table(Object.fromEntries(Object.entries(result).map(([mode, r]) => [mode,
+  Object.fromEntries(Object.entries(r.quality).map(([metric, value]) =>
+    [metric, value.rate === null ? 'n/a' : (100 * value.rate).toFixed(1) + '%'])),
+])));
 console.log(JSON.stringify(diff, null, 2));
 if (regressed) process.exitCode = 1;

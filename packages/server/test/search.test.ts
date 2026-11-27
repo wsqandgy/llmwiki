@@ -5,6 +5,7 @@ import type { QueryResponse } from '@llmwiki/contracts';
 
 import { isApiError } from '../src/errors.ts';
 import { archiveRaw, importRaw, prepareImport, restoreRaw, type Actor, type ServiceDeps } from '../src/raw/service.ts';
+import { inStatedRange, quantities } from '../src/retrieval/focus.ts';
 import { findIndexProblems } from '../src/retrieval/index-writer.ts';
 import { buildQueryTerms, selectExcerpt, selectPassage } from '../src/retrieval/passage.ts';
 import { normalizeQuery, spokenKeywords } from '../src/retrieval/query-normalize.ts';
@@ -56,6 +57,14 @@ const TAX = `# 个人所得税申报指南
 `;
 
 describe('query normalisation', () => {
+  it('matches a spoken quantity only inside a range with the same unit', () => {
+    assert.ok(inStatedRange('| 4 至 9 件 | 免运费 |', quantities('买五六件能免运费吗？')));
+    assert.ok(!inStatedRange('| 4 至 5 件 | 免运费 |', quantities('买五六件能免运费吗？')));
+    assert.ok(!inStatedRange('| 4 至 9 天 | 免运费 |', quantities('买五六件能免运费吗？')));
+    assert.ok(!inStatedRange('| 4 天至 9 件 |', quantities('买五件')));
+    assert.ok(inStatedRange('| 10 元到 20 元 |', quantities('十六元')));
+  });
+
   it('keeps independent content words for spoken Chinese and leaves ordinary keyword searches alone', () => {
     assert.deepEqual(spokenKeywords('维修 工单'), []);
     assert.deepEqual(spokenKeywords('how do I open a ticket?'), []);
@@ -100,6 +109,13 @@ describe('excerpt selection', () => {
     assert.deepEqual(excerpt.headingPath, ['差旅报销规定', '住宿标准']);
     assert.match(excerpt.text, /^\| 城市级别 \| 每晚上限 \|\n\| --- \| --- \|\n\| 一线城市 \| 600 元 \|/);
     assert.doesNotMatch(excerpt.text, /其他城市/);
+  });
+
+  it('shows a comparison row with the header even when a paragraph touches the table', () => {
+    const body = '以下是一览表。\n| 条件 | 普通件 | 保价件 |\n|---|---|---|\n| 赔付限额 | 30 元 | 80 元 |\n| 入库时间 | 当天 | 次日 |';
+    const excerpt = selectExcerpt(body, terms('两类包裹的赔付限额分别是多少'));
+    assert.ok(excerpt.text.startsWith('| 条件 | 普通件 | 保价件 |'));
+    assert.ok(excerpt.text.includes('| 赔付限额 | 30 元 | 80 元 |'));
   });
 
   it('prefers the block under a matching heading', () => {
@@ -209,6 +225,17 @@ describe('search', () => {
   });
 
   afterEach(() => t.close());
+
+  it('checks a named subject against the accessible sources before returning partial topic matches', () => {
+    put('s_manual', 'collection.md', '# 展品登记\n\n馆藏瓷器由保管员逐件登记，每月核对。');
+    put('s_private', 'fees.md', '# 保险费\n\n馆藏瓷器的保险费是每件 80 元。');
+    const query = '馆藏瓷器的保险费是多少？';
+    const missing = find(query);
+    assert.deepEqual(missing.raws, []);
+    assert.deepEqual(missing.wikis, []);
+    assert.ok(missing.absentTerms?.includes('保险费'));
+    assert.deepEqual(rawPaths(find(query, ['s_private'])), ['fees.md']);
+  });
 
   it('retrieves a paraphrased passage and respects space, tags and archival after warming the cache', () => {
     const body = '# 失物服务\n\n旅客遗失行李时，由服务台登记并协助寻回。';

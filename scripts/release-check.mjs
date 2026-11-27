@@ -132,7 +132,7 @@ for (const name of ['contracts', 'server', 'cli']) {
   const [report] = JSON.parse(execFileSync('npm', ['pack', '--dry-run', '--json'], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
   for (const { path } of report.files) {
     packed += 1;
-    const modelAsset = name === 'server' && /^models\/(zh-words\.bin|README\.md|LICENSE-FlagEmbedding|LICENSE-jieba)$/.test(path);
+    const modelAsset = name === 'server' && /^models\/(zh-words\.bin|zh-nouns\.gz|README\.md|LICENSE-FlagEmbedding|LICENSE-jieba)$/.test(path);
     if (!modelAsset && !/^(dist|migrations|rules|skills|web)\/|^(package\.json|README\.md|LICENSE)$/.test(path)) problems.push(`npm: ${name}/${path}  (not one of the directories a package is made of)`);
     if (path.endsWith('.ts')) problems.push(`npm: ${name}/${path}  (TypeScript source: Node will not load it from node_modules)`);
     inspect(`npm ${name}`, path, join(dir, path));

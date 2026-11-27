@@ -281,7 +281,9 @@ function renderTable(block: Block, terms: QueryTerms, maxChars: number): string 
   const best = Math.max(0, ...scored.map((entry) => entry.hits));
   // Rows that share only a common word with the query (the column's subject, say) would
   // bury the row that was asked for, so keep the rows that match about as well as the best.
+  const compareColumns = /分别|各自|对比|比较|区别|差异/u.test(terms.phrase) && countHits(scopeOf(header!), terms) > best;
   const candidates =
+    compareColumns ? scored :
     best === 0
       ? scored.slice(0, 3)
       : scored.filter((entry) => entry.hits >= Math.ceil(best / 2)).sort((a, b) => b.hits - a.hits || a.index - b.index);
@@ -342,7 +344,7 @@ export function selectPassage(
   maxChars: number = EXCERPT_MAX_CHARS,
 ): Passage {
   const fromContext = coverage(scopeOf(context), terms);
-  const blocks = parseBlocks(markdown);
+  const blocks = parseBlocks(markdown, /分别|各自|对比|比较|区别|差异/u.test(terms.phrase));
   const content = blocks.filter((block) => block.kind !== 'heading');
   if (content.length === 0) {
     const titles = blocks.map((block) => block.title ?? '').join('\n');

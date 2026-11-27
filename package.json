@@ -14,7 +14,7 @@
   "scripts": {
     "pretest": "node eval/recall.mjs --verify-only",
     "test": "node --disable-warning=ExperimentalWarning --test \"packages/*/test/**/*.test.ts\" \"test/**/*.test.ts\"",
-    "posttest": "node eval/recall.mjs --offline && node eval/recall.mjs --offline --facts-only",
+    "posttest": "node eval/recall.mjs --offline && node eval/recall.mjs --offline --facts-only && node eval/recall.mjs --offline --variants-only",
     "typecheck": "tsc -p tsconfig.json",
     "build": "node scripts/build-packages.mjs",
     "test:package": "node scripts/build-packages.mjs && node scripts/package-smoke.mjs",

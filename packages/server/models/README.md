@@ -21,3 +21,5 @@ python scripts/build-zh-vectors.py /path/to/inputs /tmp/zh-words.bin
 ```
 
 Bundled SHA-256 is `eac5ecba2bf04f51e87408ba2fcafe71988c8e149641cd5805931f43ed8c15e8`. Numerical libraries and hardware may change the byte representation of PCA vectors. Server installation and queries only require the bundled artifact. Upstream MIT notices are included in this directory. [BAAI model card](https://huggingface.co/BAAI/bge-small-zh-v1.5)
+
+The companion `zh-nouns.gz` contains general noun forms (jieba tag `n`, two to eight Han characters) from the same pinned dictionary. It helps identify explicit subjects in Chinese questions and rejoin compounds split by ICU. Generate it with `python scripts/build-zh-nouns.py /path/to/jieba.txt /tmp/zh-nouns.gz`. Runtime lookup also considers close vector neighbours and checks evidence inside the requested space and tag scope.

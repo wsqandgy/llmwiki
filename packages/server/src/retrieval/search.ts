@@ -27,7 +27,8 @@ import { nameKey } from '../text/normalize.ts';
 import { TOKENIZER_VERSION, countCovered, isCjkToken, quoteToken, tokenize } from '../text/tokenize.ts';
 import { SOURCE_SUMMARY_TYPE } from './index-writer.ts';
 import { buildQueryTerms, isSufficient, keywordTerms, selectPassage, type QueryTerms } from './passage.ts';
-import { bestSemanticPassage, semanticQuery } from './semantic.ts';
+import { focusWords, inStatedRange, subjectNouns } from './focus.ts';
+import { bestSemanticPassage, closeAlternatives, semanticQuery, uncommonCharacters, type FocusTerm } from './semantic.ts';
 import { normalizeQuery, spokenKeywords } from './query-normalize.ts';
 
 // Tuning constants. The relative order matters more than the values: an exact name beats a
@@ -520,21 +521,34 @@ function absentTerms(db: Db, normalized: string, spaces: string): string[] {
   return absent;
 }
 
+/** Scope and tag filters are applied before counting sources. A bounded count is
+ * enough to distinguish a term used by few documents from a common one. */
+function sourceFrequency(db: Db, scope: Scope, word: string, maximum: number, kind = RAW): number {
+  const tagged = tagsOf(kind, scope);
+  const tokens = tokenize(word).ranking;
+  const match = quoteToken(tokens.join(' ')) + (word.length === 1 ? '*' : '');
+  return db.all(
+    `SELECT 1 FROM ${kind.fts} CROSS JOIN ${kind.search} s ON s.doc_id=${kind.fts}.rowid
+     WHERE ${kind.fts} MATCH ? AND ${SPACE_FILTER}${tagged.sql} LIMIT ?`,
+    [match, scope.spaces, ...tagged.params, maximum],
+  ).length;
+}
+
 type SemanticInput = NonNullable<ReturnType<typeof semanticQuery>>;
 interface SemanticMatch extends Target { score: number; excerpt: Excerpt }
 
-function semanticPassage(db: Db, kind: KindSpec, hit: Target, query: SemanticInput) {
+function semanticPassage(db: Db, kind: KindSpec, hit: Target, query: SemanticInput, focus?: FocusTerm[]) {
   const key = [kind.kind, hit.spaceId, hit.objectId, hit.rev].join('/');
   return bestSemanticPassage(db, key, () => db.get<{ title: string; body: string }>(
     `SELECT title, body FROM ${kind.kind}_versions WHERE space_id=? AND ${kind.idColumn}=? AND rev=?`,
     [hit.spaceId, hit.objectId, hit.rev],
-  ), query);
+  ), query, focus);
 }
 
 /** Public-vocabulary expansion gets a bounded pool from the existing FTS index; only
  * active, in-scope revisions enter the passage reranker. Identical revisions reuse vectors.
  */
-function semanticMatches(db: Db, kind: KindSpec, scope: Scope, query: ParsedQuery, semantic: SemanticInput): SemanticMatch[] {
+function semanticMatches(db: Db, kind: KindSpec, scope: Scope, query: ParsedQuery, semantic: SemanticInput, focus?: FocusTerm[]): SemanticMatch[] {
   const tagged = tagsOf(kind, scope);
   const budget = 2 * 1024 * 1024;
   type Candidate = Target & { bytes: number };
@@ -567,7 +581,7 @@ function semanticMatches(db: Db, kind: KindSpec, scope: Scope, query: ParsedQuer
   for (const hit of candidates.values()) {
     if (hit.bytes > remaining || hit.bytes > 256 * 1024) continue;
     remaining -= hit.bytes;
-    const match = semanticPassage(db, kind, hit, semantic);
+    const match = semanticPassage(db, kind, hit, semantic, focus);
     if (match && match.score >= 0.55) results.push({ ...hit, ...match });
   }
   return results.sort((a, b) => b.score - a.score || a.spaceId.localeCompare(b.spaceId) || a.objectId.localeCompare(b.objectId));
@@ -575,7 +589,7 @@ function semanticMatches(db: Db, kind: KindSpec, scope: Scope, query: ParsedQuer
 
 /** Promote independent passage evidence without evicting the only citation to an
  * already visible source. Several entries frequently cite the same manual. */
-function blendWikis(items: QueryWikiHit[], promoted: QueryWikiHit[], limit: number): QueryWikiHit[] {
+function blendWikis(items: QueryWikiHit[], promoted: QueryWikiHit[], limit: number, comparison: boolean): QueryWikiHit[] {
   const width = Math.min(5, limit);
   const key = (w: QueryWikiHit) => w.spaceId + '/' + w.wikiId;
   const sources = (w: QueryWikiHit) => w.sources.map((s) => w.spaceId + '/' + s.rawId);
@@ -590,6 +604,7 @@ function blendWikis(items: QueryWikiHit[], promoted: QueryWikiHit[], limit: numb
     } else if (visible.length === width) {
       let replace = -1;
       for (let i = visible.length - 1; i >= position; i--) {
+        if (comparison && /^\s*\|.*\n\s*\|[-: |]+\|/m.test(visible[i]!.excerpt.text)) continue;
         const covered = new Set([...visible.slice(0, i), ...visible.slice(i + 1), candidate].flatMap(sources));
         if (sources(visible[i]!).every((source) => covered.has(source))) {
           replace = i;
@@ -652,7 +667,7 @@ function addSemantic(db: Db, scope: Scope, query: ParsedQuery, response: QueryRe
       rawMatches.some((raw) => raw.spaceId === wiki.spaceId && raw.objectId === s.rawId)));
     if (!strong && !shared) return;
   }
-  response.wikis = blendWikis(response.wikis, wikis, limit);
+  response.wikis = blendWikis(response.wikis, wikis, limit, /分别|各自|对比|比较|区别|差异/u.test(query.normalized));
   // Raw evidence often contains exact identifiers and table rows. Fill vacancies in this
   // channel, leaving existing lexical ranks intact.
   if (response.raws.length < QUERY_RAW_LIMIT) {
@@ -662,6 +677,97 @@ function addSemantic(db: Db, scope: Scope, query: ParsedQuery, response: QueryRe
       if (raw) response.raws.push(raw);
       if (response.raws.length === QUERY_RAW_LIMIT) break;
     }
+  }
+}
+
+/** A rare term in a scoped source can carry more information than the
+ * conversational words around it. Check the wiki passage and raw independently. */
+function addFocused(db: Db, scope: Scope, query: ParsedQuery, response: QueryResponse, limit: number): void {
+  if (!/吗|么|怎样|如何|多久|多少|能不能|要不要|可不可以|行不行|能否/u.test(response.query)) return;
+  // Comparisons and multi-question prompts often need several distinct rows or
+  // passages. Keep their literal evidence together.
+  if (/分别|各自|对比|比较|区别|差异/u.test(response.query) || (response.query.match(/[？?]/gu)?.length ?? 0) > 1) return;
+  const semantic = semanticQuery(query.normalized);
+  if (!semantic) return;
+  const focus: FocusTerm[] = [];
+  const seen = new Set<string>();
+  const consider = (text: string, weight: number): boolean => {
+    if (seen.has(text)) return true;
+    seen.add(text);
+    const count = sourceFrequency(db, scope, text, 7) || sourceFrequency(db, scope, text, 7, WIKI);
+    if (count > 0 && count < 7) focus.push({ text, weight: weight / (1 + 0.45 * Math.log(count)) });
+    return count > 0;
+  };
+  for (const text of focusWords(query.normalized)) {
+    if (!consider(text, text.length === 1 ? 0.17 : 0.24)) {
+      for (const alternative of closeAlternatives(text).slice(0, 2)) consider(alternative, 0.17);
+    }
+  }
+  for (const char of uncommonCharacters(query.normalized)) {
+    const count = sourceFrequency(db, scope, char, 3);
+    if (count > 0 && count < 3) focus.push({ text: char, weight: 0.32 });
+  }
+  if (!focus.length && !semantic.head && !semantic.quantities.length) return;
+  const wikis = semanticMatches(db, WIKI, scope, query, semantic, focus).slice(0, 6);
+  const raws = semanticMatches(db, RAW, scope, query, semantic, focus).slice(0, 3);
+  const candidates = wikis.flatMap((w) => {
+    const wiki = hydrateWiki(db, w, query, { semantic: w.excerpt });
+    if (!wiki) return [];
+    const agrees = raws.some((r) => r.spaceId === w.spaceId && wiki.sources.some((s) => s.rawId === r.objectId));
+    const distinctive = w === wikis[0] && w.score - (wikis[1]?.score ?? 0) >= 0.08;
+    return w.score >= 0.73 || (distinctive && w.score >= 0.65) || (agrees && w.score >= 0.59) ? [wiki] : [];
+  });
+  if (!response.raws.length && !response.wikis.length) {
+    // Reopening an empty search requires evidence for more than a generic
+    // shared subject. A matching numeric range can be specific on its own.
+    const corroborated = candidates.some((wiki) => {
+      const evidence = [wiki.title, ...wiki.excerpt.headingPath, wiki.excerpt.text].join(' ');
+      const anchors = focus.filter((term) => evidence.includes(term.text));
+      return (anchors.length >= 2 || inStatedRange(wiki.excerpt.text, semantic.quantities)) &&
+        raws.some((r) => wiki.spaceId === r.spaceId && wiki.sources.some((source) => source.rawId === r.objectId));
+    });
+    if (!corroborated) return;
+  }
+  for (const wiki of candidates) {
+    const width = Math.min(5, limit);
+    const visible = response.wikis.slice(0, width);
+    if (visible.some((w) => w.wikiId === wiki.wikiId && w.spaceId === wiki.spaceId)) continue;
+    const sameSource = (w: QueryWikiHit, rawId: string) => w.spaceId === wiki.spaceId && w.sources.some((s) => s.rawId === rawId);
+    if (wiki.sources.every((s) => visible.some((w) => sameSource(w, s.rawId)))) continue;
+    let position = visible.length;
+    if (visible.length === width) {
+      // Move a repeated source down before displacing an independent one.
+      position = visible.findLastIndex((hit, i) => i >= 2 && hit.sources.every((s) =>
+        visible.some((other, j) => i !== j && hit.spaceId === other.spaceId && other.sources.some((src) => src.rawId === s.rawId))));
+      if (position < 0) {
+        const last = visible.at(-1)!;
+        if (width < 3 || !last.sources.every((s) => response.raws.some((r) =>
+          r.spaceId === last.spaceId && r.rawId === s.rawId))) continue;
+        position = width - 1;
+      }
+    }
+    response.wikis = response.wikis.filter((w) => w.wikiId !== wiki.wikiId || w.spaceId !== wiki.spaceId);
+    // Retain displaced entries below the first page of evidence, within the requested limit.
+    const displaced = visible.length === width ? response.wikis.splice(position, 1) : [];
+    response.wikis.splice(Math.min(width - 1, response.wikis.length), 0, wiki, ...displaced);
+    response.wikis.length = Math.min(limit, response.wikis.length);
+    break;
+  }
+  // A current citation can carry a strong semantic hit over to the raw
+  // channel. Only fill a free slot, and require raw tags and revision to agree.
+  for (const wiki of candidates.slice(0, 1)) {
+    if (response.raws.length >= QUERY_RAW_LIMIT) break;
+    for (const source of wiki.sources) {
+      if (response.raws.length >= QUERY_RAW_LIMIT || source.updated || response.raws.some((r) => r.spaceId === wiki.spaceId && r.rawId === source.rawId)) continue;
+      const raw = hydrateRaw(db, { spaceId: wiki.spaceId, objectId: source.rawId, rev: source.citedRev, pinned: true }, query);
+      if (raw && scope.tags.every((tag) => raw.tags.some((name) => name.toLowerCase() === tag.key || name.toLowerCase().startsWith(tag.key + '/')))) response.raws.push(raw);
+    }
+  }
+  for (const hit of raws) {
+    if (response.raws.length >= QUERY_RAW_LIMIT) break;
+    if (hit.score < 0.72 || response.raws.some((r) => r.spaceId === hit.spaceId && r.rawId === hit.objectId)) continue;
+    const raw = hydrateRaw(db, { ...hit, pinned: false }, query, hit.excerpt);
+    if (raw) response.raws.push(raw);
   }
 }
 
@@ -769,8 +875,21 @@ export function search(db: Db, input: SearchInput): QueryResponse {
       response.raws = [];
       return response;
     }
+    const missingSubjects = subjectNouns(query.normalized).filter((word) =>
+      (!explicit.includes(word) || absent.includes(word)) &&
+      ![word, ...closeAlternatives(word)].some((term) =>
+        sourceFrequency(db, scope, term, 1) || sourceFrequency(db, scope, term, 1, WIKI)));
+    if (missingSubjects.length) {
+      response.wikis = [];
+      response.raws = [];
+      response.absentTerms = [...new Set([...absent, ...missingSubjects])];
+      return response;
+    }
     response.wikis.push(...relatedEntries(db, response.wikis, query, scope, limit - response.wikis.length));
-    if (absent.length === 0) addSemantic(db, scope, query, response, limit);
+    if (absent.length === 0) {
+      addSemantic(db, scope, query, response, limit);
+      addFocused(db, scope, query, response, limit);
+    }
     return response;
   });
 }

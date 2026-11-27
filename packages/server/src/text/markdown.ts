@@ -35,7 +35,7 @@ function classify(lines: readonly string[]): BlockKind {
 }
 
 /** Splits a document into blocks. Front matter is skipped. */
-export function parseBlocks(markdown: string): Block[] {
+export function parseBlocks(markdown: string, splitTables = false): Block[] {
   const blocks: Block[] = [];
   const headings: Array<{ level: number; title: string }> = [];
   const currentPath = (): string[] => headings.map((heading) => heading.title);
@@ -86,6 +86,20 @@ export function parseBlocks(markdown: string): Block[] {
       continue;
     }
 
+    // A GFM table may directly follow a paragraph. Keep the header, delimiter
+    // and rows together even when the author omitted surrounding blank lines.
+    const delimiter = lines[index + 1];
+    if (splitTables && line.includes('|') && delimiter?.includes('|') && TABLE_DELIMITER.test(delimiter)) {
+      flush();
+      const table = [line, delimiter];
+      index += 2;
+      while (index < lines.length && lines[index]!.includes('|') && !FENCE.test(lines[index]!) && !HEADING.test(lines[index]!)) {
+        table.push(lines[index++]!);
+      }
+      index -= 1;
+      blocks.push({ kind: 'table', lines: table, headingPath: currentPath() });
+      continue;
+    }
     pending.push(line);
   }
   flush();
