@@ -1,0 +1,9 @@
+{
+  "pairs.tsv": "9397b70004b45a7c650eadccd2ce860dd1d2ed96fc8c8700fa06f0fa43797cb7",
+  "multi.tsv": "e373bcd8be330ece5feead32ae184277dd595efff7d6dd65957eb8ac0eba8c24",
+  "negatives.tsv": "9be56b026d8f40d0a8961131808731fc23a28b421ebe94ce2689dbf2a5173a17",
+  "extra-facts.json": "851a86e998fffd097abb677482893fbcaebccd462ff423c9b493c9ad05ac6500",
+  "audit.txt": "96d1345a627f7ec85d0515af06e8cef6035cc44b78a2d6c114a74da7872028ba",
+  "../compile-questions.jsonl": "6d4b80c93884dd5c2f61b022bc343ccff587a9ca8065843c9039da1902bc49a1",
+  "../fixed-v1/manifest.json": "ee482d0e54d28daa4d15c2a3396b2ad87f3f55a8c50e0c4bbf47da9456294a0c"
+}
